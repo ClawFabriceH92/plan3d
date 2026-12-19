@@ -240,7 +240,7 @@ fun EditionScreen(piece: Piece, onRetour: () -> Unit) {
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "La longueur est appliquée en conservant les angles des autres murs.",
+                            "La longueur est appliquée en conservant la direction des autres murs ; le mur de fermeture absorbe l'écart.",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -248,7 +248,9 @@ fun EditionScreen(piece: Piece, onRetour: () -> Unit) {
                 confirmButton = {
                     TextButton(onClick = {
                         val cm = valeur.replace(',', '.').toDoubleOrNull()
-                        if (cm != null && cm > 10) {
+                        if (cm == null || cm < 30.0 || cm > 5000.0) {
+                            message = "Cote invalide : saisir une valeur entre 30 cm et 50 m."
+                        } else {
                             pousserHistorique()
                             val nouvelleM = cm / 100.0
                             val ancienneM = mur.longueur()
@@ -269,8 +271,8 @@ fun EditionScreen(piece: Piece, onRetour: () -> Unit) {
                             )
                             appliquerPiece()
                             version++
+                            dialogueCote = false
                         }
-                        dialogueCote = false
                     }) { Text("Appliquer") }
                 },
                 dismissButton = { TextButton(onClick = { dialogueCote = false }) { Text("Annuler") } }
@@ -290,7 +292,10 @@ fun EditionScreen(piece: Piece, onRetour: () -> Unit) {
             var largeur by remember { mutableStateOf(if (type == "fenetre") "120" else "83") }
             var hauteur by remember { mutableStateOf(if (type == "fenetre") "135" else "204") }
             var allege by remember { mutableStateOf(if (type == "fenetre") "95" else "0") }
-            var position by remember { mutableStateOf(String.format("%.0f", (mur.longueur() - largeur.toDoubleOrNull().let { (it ?: 100) } / 100.0) * 50)) }
+            var position by remember {
+                val l = (largeur.replace(',', '.').toDoubleOrNull() ?: 80.0) / 100.0
+                mutableStateOf(String.format("%.0f", ((mur.longueur() - l).coerceAtLeast(0.0) / 2.0) * 100.0))
+            }
             AlertDialog(
                 onDismissRequest = { dialogueOuverture = null },
                 title = { Text("Ajouter une ouverture") },
@@ -298,7 +303,14 @@ fun EditionScreen(piece: Piece, onRetour: () -> Unit) {
                     Column {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("porte" to "Porte", "fenetre" to "Fenêtre", "baie" to "Baie").forEach { (code, libelle) ->
-                                FilterChip(selected = type == code, onClick = { type = code }, label = { Text(libelle) })
+                                FilterChip(selected = type == code, onClick = {
+                                    type = code
+                                    when (code) {
+                                        "fenetre" -> { largeur = "120"; hauteur = "135"; allege = "95" }
+                                        "baie" -> { largeur = "200"; hauteur = "215"; allege = "0" }
+                                        else -> { largeur = "83"; hauteur = "204"; allege = "0" }
+                                    }
+                                }, label = { Text(libelle) })
                             }
                         }
                         OutlinedTextField(largeur, { largeur = it }, label = { Text("Largeur (cm)") }, singleLine = true)
@@ -436,9 +448,15 @@ fun projeterSurMur(mur: Wall, p: Pt): Pt {
     return Pt(mur.debut.x + t * vx, mur.debut.y + t * vy)
 }
 
-/** Change la longueur du mur [index] en déplaçant les sommets suivants le long de sa direction. */
+/**
+ * Change la longueur du mur [index] en conservant la direction de tous les autres murs.
+ * On translate les sommets qui suivent le mur jusqu'au premier mur parallèle (le mur
+ * opposé) : le rectangle reste un rectangle. Sans mur parallèle, le mur de fermeture
+ * absorbe l'écart.
+ */
 fun changerLongueur(murs: List<Wall>, index: Int, nouvelleLongueurM: Double): List<Wall> {
-    if (index !in murs.indices) return murs
+    val n = murs.size
+    if (index !in murs.indices || n < 3) return murs
     val mur = murs[index]
     val ancienne = mur.longueur()
     if (ancienne < 1e-9) return murs
@@ -447,15 +465,34 @@ fun changerLongueur(murs: List<Wall>, index: Int, nouvelleLongueurM: Double): Li
     val uy = (mur.fin.y - mur.debut.y) / ancienne
     val dx = ux * delta
     val dy = uy * delta
-    // Vecteurs de sommets v0..v(n-1), mur i = v(i) -> v(i+1).
-    // On décale les sommets strictement après le mur : la longueur change,
-    // les directions de tous les autres murs restent identiques (angles conservés),
-    // et le mur de fermeture absorbe la variation.
+
+    // Premier mur parallèle au mur édité (en sautant le mur suivant, forcément adjacent).
+    var m = -1
+    for (step in 2 until n) {
+        val j = (index + step) % n
+        if (paralleles(murs[j], mur)) { m = j; break }
+    }
+    val aTranslatter = HashSet<Int>()
+    if (m == -1) {
+        for (step in 1 until n) aTranslatter.add((index + step) % n)
+    } else {
+        var step = 1
+        while (true) {
+            val vi = (index + step) % n
+            aTranslatter.add(vi)
+            if (vi == m) break
+            step++
+        }
+    }
     val points = murs.map { it.debut }.toMutableList()
-    for (i in points.indices) {
-        if (i > index) points[i] = Pt(points[i].x + dx, points[i].y + dy)
-    }
+    for (i in aTranslatter) points[i] = Pt(points[i].x + dx, points[i].y + dy)
     return murs.indices.map { i ->
-        murs[i].copy(debut = points[i], fin = points[(i + 1) % murs.size])
+        murs[i].copy(debut = points[i], fin = points[(i + 1) % n])
     }
+}
+
+private fun paralleles(a: Wall, b: Wall): Boolean {
+    var diff = Math.abs(a.angleDeg() - b.angleDeg()) % 180.0
+    if (diff > 90.0) diff = 180.0 - diff
+    return diff < 0.5
 }

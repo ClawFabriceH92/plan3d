@@ -79,8 +79,8 @@ object ArCompatibilite {
         if (!dispo.isSupported) {
             val msg = when (dispo) {
                 ArCoreApk.Availability.UNKNOWN_CHECKING -> "Vérification d'ARCore en cours."
-                ArCoreApk.Availability.UNKNOWN_TIMED_OUT -> "ARCore n'a pas répondu : vérifiez la connexion ou installez ARCore."
-                ArCoreApk.Availability.UNKNOWN_ERROR -> "ARCore n'a pas pu être vérifié."
+                ArCoreApk.Availability.UNKNOWN_TIMED_OUT -> "ARCore n'a pas répondu : vérifiez la connexion ou installez ARCore depuis le Play Store."
+                ArCoreApk.Availability.UNKNOWN_ERROR -> "ARCore n'est pas installé ou n'a pas pu être vérifié : installez ARCore depuis le Play Store."
                 else -> "Ce téléphone n'est pas compatible ARCore."
             }
             return Capacite("D", false, false, false, msg)

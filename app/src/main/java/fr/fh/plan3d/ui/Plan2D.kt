@@ -63,8 +63,8 @@ fun calculerVue(murs: List<Wall>, largeur: Float, hauteur: Float, marge: Float =
     val echelle = min((largeur - 2 * marge) / largeurM, (hauteur - 2 * marge) / hauteurM).toFloat()
     val dessinL = largeurM * echelle
     val dessinH = hauteurM * echelle
-    val ox = (largeur - dessinL) / 2f
-    val oy = (hauteur - dessinH) / 2f
+    val ox = ((largeur - dessinL) / 2.0).toFloat()
+    val oy = ((hauteur - dessinH) / 2.0).toFloat()
     return PlanVue(echelle.coerceAtLeast(1f), ox, oy, minX, maxY)
 }
 

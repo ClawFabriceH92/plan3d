@@ -95,7 +95,7 @@ fun CaptureArScreen(
         permission = it
     }
     LaunchedEffect(Unit) {
-        if (!permission) launcher.launch(Manifest.permission.CAMERA)
+        if (!permission && capacite.niveau != "D") launcher.launch(Manifest.permission.CAMERA)
     }
 
     if (capacite.niveau == "D") {
@@ -132,6 +132,7 @@ fun CaptureArScreen(
     }
 
     val holder = remember { ArSessionHolder(ctx) }
+    val collecteurNord = remember { fr.fh.plan3d.capture.NordCollector(ctx) }
     val arView = remember { ArView(ctx) }
     val coins = remember { mutableStateListOf<Pt>() }
     val reference = remember { AtomicReference(ArSnapshot()) }
@@ -171,7 +172,9 @@ fun CaptureArScreen(
             }
         }
         tts = moteurVoix
+        collecteurNord.demarrer()
         onDispose {
+            collecteurNord.arreter()
             try { moteurVoix.stop(); moteurVoix.shutdown() } catch (e: Exception) { }
             try { tone?.release() } catch (e: Exception) { }
             holder.pause()
@@ -185,6 +188,7 @@ fun CaptureArScreen(
         while (true) {
             val s = reference.get()
             snapshot = s
+            if (s.trackingOk) collecteurNord.surPosition(s.position.x, s.position.z, s.forward.x, s.forward.z)
             if (enPause || s.failureReason == "NONE" && !s.trackingOk && s.position.x == 0.0 && s.position.y == 0.0 && s.position.z == 0.0) {
                 // pas encore d'image
             }
@@ -456,7 +460,12 @@ fun CaptureArScreen(
                     piece.murs.clear(); piece.murs.addAll(res.murs)
                     piece.corrections.clear(); piece.corrections.addAll(res.corrections)
                     piece.score = Evaluation.calculer(piece, ecartBouclageCm = res.ecartBouclageInitialCm)
-                    if (nord.mesuresValides >= 3) piece.nord = nord
+                    if (coins.size >= 2) {
+                        val ux = coins[1].x - coins[0].x
+                        val uz = coins[1].y - coins[0].y
+                        val estimation = collecteurNord.resultat(ux, uz)
+                        if (estimation.mesuresValides >= 3) piece.nord = estimation
+                    }
                     Diag.record("capture", "pièce ${piece.nom} : ${res.murs.size} murs, surface ${res.surfaceM2}")
                     onTermine()
                 }) { Text("Calculer") }

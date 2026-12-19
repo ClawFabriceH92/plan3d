@@ -1,5 +1,6 @@
 package fr.fh.plan3d.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,7 +87,8 @@ fun nouvellePiece(nom: String, type: String, hauteur: Double): Piece = Piece(
     type = type,
     hauteurM = hauteur,
     date = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.FRANCE).format(Date()),
-    telephone = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()
+    telephone = listOfNotNull(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+        .joinToString(" ").trim()
 )
 
 /** Pièce de démonstration : salon 4,12 x 3,00 avec porte et fenêtre. */
@@ -119,6 +121,20 @@ fun Plan3DApp() {
         projets.addAll(PlanStore.lister(ctx))
     }
     LaunchedEffect(Unit) { recharger() }
+
+    BackHandler(enabled = route != Route.Accueil) {
+        route = when (val r = route) {
+            is Route.Projet -> Route.Accueil
+            is Route.PieceDetail -> Route.Projet(r.projetId)
+            is Route.Edition -> Route.PieceDetail(r.projetId, r.niveauId, r.pieceId)
+            is Route.CaptureAr -> Route.Projet(r.projetId)
+            is Route.SaisieManuelle -> Route.Projet(r.projetId)
+            is Route.Vue3D -> Route.PieceDetail(r.projetId, r.niveauId, r.pieceId)
+            is Route.Exports -> Route.PieceDetail(r.projetId, r.niveauId, r.pieceId)
+            is Route.Metre -> Route.PieceDetail(r.projetId, r.niveauId, r.pieceId)
+            else -> Route.Accueil
+        }
+    }
 
     fun trouverProjet(id: String): Project? = projets.firstOrNull { it.id == id }
     fun trouverNiveau(p: Project?, id: String): Level? = p?.niveaux?.firstOrNull { it.id == id }
@@ -664,6 +680,7 @@ fun DialogueMiseAJour() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReglagesScreen(onRetour: () -> Unit) {
+    val ctx = LocalContext.current
     val etat by UpdateManager.state.collectAsState()
     Scaffold(
         topBar = {
@@ -706,10 +723,9 @@ fun ReglagesScreen(onRetour: () -> Unit) {
             val e = etat
             if (e is UpdateManager.State.Available) {
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = { UpdateManager.download(LocalContext.current) }) { Text("Télécharger ${e.version}") }
+                Button(onClick = { UpdateManager.download(ctx) }) { Text("Télécharger ${e.version}") }
             }
             if (e is UpdateManager.State.ReadyToInstall) {
-                val ctx = LocalContext.current
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = {
                     if (UpdateManager.canInstall(ctx)) UpdateManager.install(ctx) else UpdateManager.openInstallSettings(ctx)
@@ -723,7 +739,7 @@ fun ReglagesScreen(onRetour: () -> Unit) {
             )
             Spacer(Modifier.height(10.dp))
             Text("Matériel", fontWeight = FontWeight.SemiBold)
-            val cap = remember { fr.fh.plan3d.capture.ArCompatibilite.verifier(LocalContext.current) }
+            val cap = remember { fr.fh.plan3d.capture.ArCompatibilite.verifier(ctx) }
             Text("Niveau ${cap.niveau} : ${cap.message}", style = MaterialTheme.typography.bodySmall)
         }
     }

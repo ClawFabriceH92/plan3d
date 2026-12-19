@@ -71,7 +71,7 @@ fun Vue3DScreen(piece: Piece, onRetour: () -> Unit) {
                         .pointerInput(Unit) {
                             detectTransformGestures { _, pan, zoom, rotation ->
                                 camera.orbiter(pan.x * 0.3, -pan.y * 0.3)
-                                camera.zoomer(1f / zoom.coerceIn(0.7f, 1.4f))
+                                camera.zoomer(1.0 / zoom.coerceIn(0.7f, 1.4f))
                                 version++
                             }
                         }

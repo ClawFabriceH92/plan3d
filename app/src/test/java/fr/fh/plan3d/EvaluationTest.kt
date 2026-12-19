@@ -50,12 +50,15 @@ class EvaluationTest {
         // m2 et m3 gardent leur direction
         assertEquals(90.0, modifies[1].angleDeg(), 1e-6)
         assertEquals(180.0, modifies[2].angleDeg(), 1e-6)
+        // le mur opposé (parallèle) est translaté : le rectangle reste rectangle
+        assertEquals(5.0, modifies[2].longueur(), 1e-6)
+        assertEquals(270.0, modifies[3].angleDeg() + 360.0, 1e-6)
         // polygone fermé
         val dernier = modifies.last().fin
         val premier = modifies.first().debut
         assertEquals(0.0, hypot(dernier.x - premier.x, dernier.y - premier.y), 1e-6)
-        // aire recalculée : 5 x 3 = 15
-        assertEquals(15.0, fr.fh.plan3d.model.Piece.surface(modifies), 1e-6)
+        // carré 4x4 étiré en 5x4 : 20 m²
+        assertEquals(20.0, fr.fh.plan3d.model.Piece.surface(modifies), 1e-6)
     }
 
     @Test

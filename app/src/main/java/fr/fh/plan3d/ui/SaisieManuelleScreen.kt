@@ -178,7 +178,7 @@ fun SaisieManuelleScreen(piece: Piece, onRetour: () -> Unit, onValider: () -> Un
 
 fun vueGrille(largeur: Float, hauteur: Float, echelle: Float = 70f): PlanVue {
     val centre = Pt(0.0, 0.0)
-    val minX = -largeur / (2 * echelle)
-    val maxY = hauteur / (2 * echelle)
+    val minX = -largeur.toDouble() / (2.0 * echelle)
+    val maxY = hauteur.toDouble() / (2.0 * echelle)
     return PlanVue(echelle, 0f, 0f, minX, maxY)
 }

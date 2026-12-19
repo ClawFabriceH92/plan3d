@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,7 @@ import fr.fh.plan3d.metre.MetrePiece
 import fr.fh.plan3d.metre.RegleDeduction
 import fr.fh.plan3d.model.Piece
 import fr.fh.plan3d.util.Diag
+import java.util.Locale
 
 /** Métré automatique de la pièce et export metre.json (EF-150 à EF-153). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,14 +93,14 @@ fun MetreScreen(piece: Piece, niveau: String, onRetour: () -> Unit) {
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp)) {
-                    Ligne("Surface de sol", String.format("%.2f m²", mp.solM2))
-                    Ligne("Surface de plafond", String.format("%.2f m²", mp.plafondM2))
-                    Ligne("Murs bruts", String.format("%.2f m²", mp.mursBrutM2))
-                    Ligne("Murs nets", String.format("%.2f m²", mp.mursNetM2))
-                    Ligne("Linéaire de plinthes", String.format("%.2f m", mp.plinthesM))
-                    Ligne("Périmètre", String.format("%.2f m", mp.perimetreM))
-                    Ligne("Volume", String.format("%.2f m³", mp.volumeM3))
-                    Ligne("Hauteur", String.format("%.2f m", piece.hauteurM))
+                    Ligne("Surface de sol", String.format(Locale.FRANCE, "%.2f m²", mp.solM2))
+                    Ligne("Surface de plafond", String.format(Locale.FRANCE, "%.2f m²", mp.plafondM2))
+                    Ligne("Murs bruts", String.format(Locale.FRANCE, "%.2f m²", mp.mursBrutM2))
+                    Ligne("Murs nets", String.format(Locale.FRANCE, "%.2f m²", mp.mursNetM2))
+                    Ligne("Linéaire de plinthes", String.format(Locale.FRANCE, "%.2f m", mp.plinthesM))
+                    Ligne("Périmètre", String.format(Locale.FRANCE, "%.2f m", mp.perimetreM))
+                    Ligne("Volume", String.format(Locale.FRANCE, "%.2f m³", mp.volumeM3))
+                    Ligne("Hauteur", String.format(Locale.FRANCE, "%.2f m", piece.hauteurM))
                 }
             }
 
