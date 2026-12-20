@@ -42,7 +42,13 @@ Mode dégradé guidé avec test d'intersection, capture ciblée (EF-43), détect
 
 ## 4. Tests
 
-- Tests unitaires JVM : 173 tests dans 14 classes (nettoyage du plan, métré, exports, guidage, couverture, capteurs, contrôle d'échelle, comparaison, réseau local, PDF, 3D, score).
+- Tests unitaires JVM : 186 tests dans 15 classes (nettoyage du plan, métré, exports, guidage, couverture, capteurs, contrôle d'échelle, comparaison, réseau local, PDF, 3D, score, consignes directionnelles).
 - Vérification de l'APK publié : `aapt2 dump badging`, `apksigner verify --print-certs`, extraction des classes pour prouver la présence du code livré.
 - Parcours réel sur l'émulateur Android (Waydroid, sans ARCore) : création d'un projet, pièce de démonstration, éditeur, métré, exports, paramètres, auto-update.
 - La capture ARCore elle-même (caméra, profondeur, suivi) ne peut pas être exercée sur un émulateur sans caméra AR : elle est compilée et relue, mais reste à valider sur un téléphone compatible.
+
+## 5. Correctifs v1.0.1
+
+- **Aperçu caméra** : `Session.setDisplayGeometry(rotation, largeur, hauteur)` est désormais transmise à ARCore à chaque changement de surface ou de rotation (sans elle, `transformCoordinates2d` ne peut pas mapper la texture caméra : écran noir). Géométrie GL suspendue/reprise avec le cycle de vie de l'activité. Erreurs de shader et de liaison journalisées ; si aucune image n'est dessinée après 5 s, l'écran affiche les dernières lignes de diagnostic `ar/`.
+- **Flèches de guidage** : grosses flèches animées superposées à l'image (avancer, reculer, tourner à gauche/droite, se retourner, viser plus haut/bas) et balise projetée sur la prochaine zone à filmer ; texte de consigne en pastille au-dessus des boutons.
+- **Bouton Terminer** : ouvre toujours une boîte de dialogue. Avec moins de 3 angles, il propose la saisie manuelle au lieu de ne rien faire (l'ancien message d'info était écrasé toutes les 100 ms par le moteur de guidage).

@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import fr.fh.plan3d.capture.ArCompatibilite
 import fr.fh.plan3d.capture.ArSessionHolder
 import fr.fh.plan3d.capture.ArSnapshot
@@ -153,6 +156,9 @@ fun CaptureArScreen(
     var nord by remember { mutableStateOf(fr.fh.plan3d.model.NordInfo()) }
     var aFaitPleinTour by remember { mutableStateOf(false) }
     var nbCoinsCouverts by remember { mutableStateOf(0) }
+    var consigne by remember { mutableStateOf<Consigne?>(null) }
+    var infoLocale by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var dernierMessageAt by remember { mutableStateOf(0L) }
 
     DisposableEffect(Unit) {
         var ok = false
@@ -180,6 +186,27 @@ fun CaptureArScreen(
             holder.pause()
             holder.fermer()
         }
+    }
+
+    // Cycle de vie : la vue GL et la session ARCore doivent être suspendues/reprises
+    // avec l'activité, sinon l'aperçu caméra reste noir au retour au premier plan.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observateur = LifecycleEventObserver { _, evenement ->
+            when (evenement) {
+                Lifecycle.Event.ON_RESUME -> {
+                    try { arView.onResume() } catch (e: Exception) { Diag.record("capture/resume-gl", e) }
+                    holder.reprendre()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    holder.pause()
+                    try { arView.onPause() } catch (e: Exception) { Diag.record("capture/pause-gl", e) }
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observateur)
+        onDispose { lifecycle.removeObserver(observateur) }
     }
 
     // Boucle UI : lit l'instantané AR et alimente le moteur de guidage (100 ms).
@@ -233,6 +260,9 @@ fun CaptureArScreen(
             }
             if (s.inclinaisonDeg > 20 && s.trackingOk) jointureHaut = true
 
+            // Consigne directionnelle superposée (flèches) vers la prochaine zone à filmer.
+            consigne = if (enPause) null else Consignes.calculer(s, coins.toList(), couverture.value, aFaitPleinTour)
+
             if (!enPause) {
                 val signaux = GuidanceSignals(
                     suiviOk = s.trackingOk,
@@ -251,17 +281,25 @@ fun CaptureArScreen(
                     tousMursValides = coins.size >= 3 && (cm?.progression() ?: 0.0) >= 0.85,
                     bouclageFait = aFaitPleinTour
                 )
-                val m = engine.evaluer(signaux, System.currentTimeMillis())
-                if (m != null && m.code != message?.code) {
-                    message = m
-                    if (m.son == "grave") {
+                val maintenant = System.currentTimeMillis()
+                val m = engine.evaluer(signaux, maintenant)
+                // Les messages de suivi/vitesse (priorité 1-2) priment ; les conseils de
+                // couverture (priorité 3+) ne s'affichent que si aucune flèche n'est tracée,
+                // pour ne pas contredire la direction indiquée.
+                val affiche = if (m != null && (m.priorite <= 2 || consigne == null)) m else null
+                if (affiche != null && affiche.code != message?.code) {
+                    message = affiche
+                    dernierMessageAt = maintenant
+                    if (affiche.son == "grave") {
                         runCatching { tone?.startTone(ToneGenerator.TONE_SUP_ERROR, 200) }
-                    } else if (m.son == "aigu") {
+                    } else if (affiche.son == "aigu") {
                         runCatching { tone?.startTone(ToneGenerator.TONE_PROP_BEEP2, 160) }
                     }
+                } else if (affiche == null && message != null && maintenant - dernierMessageAt > 2500) {
+                    message = null
                 }
-                if (m != null && m.voix.isNotBlank() && engine.doitParler(m, System.currentTimeMillis())) {
-                    runCatching { tts?.speak(m.voix, TextToSpeech.QUEUE_FLUSH, null, m.code) }
+                if (affiche != null && affiche.voix.isNotBlank() && engine.doitParler(affiche, maintenant)) {
+                    runCatching { tts?.speak(affiche.voix, TextToSpeech.QUEUE_FLUSH, null, affiche.code) }
                 }
             }
             kotlinx.coroutines.delay(100)
@@ -291,15 +329,48 @@ fun CaptureArScreen(
             }
         }
 
+        // Flèches et balise superposées à l'image caméra
+        SaisieFleches(snapshot = snapshot, consigne = if (enPause) null else consigne)
+
+        if (!snapshot.imageAffichee && messageErreur == null) {
+            val debut = remember { System.currentTimeMillis() }
+            val attenteLongue = System.currentTimeMillis() - debut > 5000
+            Box(
+                Modifier.align(Alignment.Center).backgroundArrondi(Color.Black.copy(alpha = 0.55f)).padding(14.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Initialisation de la caméra…", color = Color.White, fontSize = 16.sp)
+                    if (attenteLongue) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            Diag.lignes().filter { it.contains("ar/") || it.contains("capture/") }.takeLast(3).joinToString("\n"),
+                            color = Color(0xFFFFD180), fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        }
+
         // Bandeau de guidage
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
-            message?.let { m ->
+            val maintenant = System.currentTimeMillis()
+            val info = infoLocale?.takeIf { maintenant - it.second < 4500 }?.first
+            val msg = message
+            val texteBandeau: String? = when {
+                info != null -> info
+                msg != null && msg.priorite <= 2 -> msg.texte
+                msg != null && (consigne == null || enPause) -> msg.texte
+                snapshot.trackingOk && coins.size < 3 -> "Placez-vous dans un coin, puis touchez « Relever un angle »"
+                else -> null
+            }
+            val enAlerte = msg != null && msg.priorite <= 2 && info == null
+            if (texteBandeau != null) {
                 Box(
                     Modifier.fillMaxWidth()
-                        .backgroundArrondi(if (m.priorite <= 2) RougeAlerte.copy(alpha = 0.85f) else VertProfond.copy(alpha = 0.82f))
+                        .backgroundArrondi(if (enAlerte) RougeAlerte.copy(alpha = 0.85f) else VertProfond.copy(alpha = 0.82f))
                         .padding(14.dp)
                 ) {
-                    Text(m.texte, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                    Text(texteBandeau, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -410,10 +481,7 @@ fun CaptureArScreen(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                 ) { Text(if (enPause) "Reprendre" else "Pause") }
                 OutlinedButton(
-                    onClick = {
-                        if (coins.size >= 3) terminerDemande = true
-                        else message = GuidanceMessage("INFO", "Relevez au moins 3 angles avant de terminer", "", 4, "info")
-                    },
+                    onClick = { terminerDemande = true },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                 ) { Text("Terminer") }
@@ -443,35 +511,55 @@ fun CaptureArScreen(
     }
 
     if (terminerDemande) {
-        AlertDialog(
-            onDismissRequest = { terminerDemande = false },
-            title = { Text("Terminer la pièce ?") },
-            text = {
-                Text(
-                    if (progression < 0.7) "La couverture des murs est de ${(progression * 100).toInt()} %. Vous pourrez compléter le plan à la main.\n\nCalculer le plan ?"
-                    else "Calculer le plan de la pièce avec ${coins.size} angles ?"
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    terminerDemande = false
-                    val mursBruts = mursDepuisCoins(coins)
-                    val res = FloorplanCleaner.nettoyer(mursBruts, CleanOptions())
-                    piece.murs.clear(); piece.murs.addAll(res.murs)
-                    piece.corrections.clear(); piece.corrections.addAll(res.corrections)
-                    piece.score = Evaluation.calculer(piece, ecartBouclageCm = res.ecartBouclageInitialCm)
-                    if (coins.size >= 2) {
-                        val ux = coins[1].x - coins[0].x
-                        val uz = coins[1].y - coins[0].y
-                        val estimation = collecteurNord.resultat(ux, uz)
-                        if (estimation.mesuresValides >= 3) piece.nord = estimation
-                    }
-                    Diag.record("capture", "pièce ${piece.nom} : ${res.murs.size} murs, surface ${res.surfaceM2}")
-                    onTermine()
-                }) { Text("Calculer") }
-            },
-            dismissButton = { TextButton(onClick = { terminerDemande = false }) { Text("Continuer") } }
-        )
+        if (coins.size < 3) {
+            AlertDialog(
+                onDismissRequest = { terminerDemande = false },
+                title = { Text("Pas assez d'angles") },
+                text = {
+                    Text(
+                        "Seulement ${coins.size} angle(s) relevé(s) : il en faut 3 au minimum pour calculer un plan.\n\n" +
+                            "Vous pouvez continuer le scan, ou saisir le contour à la main sur une grille."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        terminerDemande = false
+                        onManuel()
+                    }) { Text("Saisir à la main") }
+                },
+                dismissButton = { TextButton(onClick = { terminerDemande = false }) { Text("Continuer le scan") } }
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { terminerDemande = false },
+                title = { Text("Terminer la pièce ?") },
+                text = {
+                    Text(
+                        if (progression < 0.7) "La couverture des murs est de ${(progression * 100).toInt()} %. Vous pourrez compléter le plan à la main.\n\nCalculer le plan ?"
+                        else "Calculer le plan de la pièce avec ${coins.size} angles ?"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        terminerDemande = false
+                        val mursBruts = mursDepuisCoins(coins)
+                        val res = FloorplanCleaner.nettoyer(mursBruts, CleanOptions())
+                        piece.murs.clear(); piece.murs.addAll(res.murs)
+                        piece.corrections.clear(); piece.corrections.addAll(res.corrections)
+                        piece.score = Evaluation.calculer(piece, ecartBouclageCm = res.ecartBouclageInitialCm)
+                        if (coins.size >= 2) {
+                            val ux = coins[1].x - coins[0].x
+                            val uz = coins[1].y - coins[0].y
+                            val estimation = collecteurNord.resultat(ux, uz)
+                            if (estimation.mesuresValides >= 3) piece.nord = estimation
+                        }
+                        Diag.record("capture", "pièce ${piece.nom} : ${res.murs.size} murs, surface ${res.surfaceM2}")
+                        onTermine()
+                    }) { Text("Calculer") }
+                },
+                dismissButton = { TextButton(onClick = { terminerDemande = false }) { Text("Continuer") } }
+            )
+        }
     }
 }
 

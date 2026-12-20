@@ -6,6 +6,8 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.PowerManager
+import android.view.Surface
+import android.view.WindowManager
 import com.google.ar.core.Anchor
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.Config
@@ -64,7 +66,11 @@ data class ArSnapshot(
     val vitesseAngulaireDegS: Double = 0.0,
     val inclinaisonDeg: Double = 0.0,
     val choc: Boolean = false,
-    val thermique: Int = 0
+    val thermique: Int = 0,
+    /** Vrai dès que l'image caméra a été dessinée au moins une fois (diagnostic écran noir). */
+    val imageAffichee: Boolean = false,
+    /** Altitude (repère ARCore) du sol détecté, pour projeter les cibles au sol. */
+    val solY: Double = -1.3
 )
 
 object ArCompatibilite {
@@ -181,8 +187,11 @@ class ArSessionHolder(private val ctx: Context) {
 /** Vue caméra ARCore : texture OES de la caméra + remontée d'instantanés. */
 class ArView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer {
 
+    @Volatile
     var holder: ArSessionHolder? = null
+    @Volatile
     var onSnapshot: ((ArSnapshot) -> Unit)? = null
+    @Volatile
     var onFrame: ((Frame) -> Unit)? = null
 
     private var textureId = -1
@@ -191,6 +200,13 @@ class ArView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer 
     private var aTexCoord = 0
     private var uTexture = 0
     private val quad: FloatBuffer = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
+    private var largeur = 0
+    private var hauteur = 0
+    private var derniereRotation = -1
+    private var geometriePosee = false
+    @Volatile
+    private var imageOk = false
 
     private var dernierePosition: V3? = null
     private var derniereHorodatage = 0L
@@ -252,12 +268,40 @@ class ArView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer 
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
+        largeur = width
+        hauteur = height
+        // La géométrie d'affichage doit être (re)transmise à ARCore : sans elle,
+        // transformCoordinates2d ne peut pas mapper la texture caméra (écran noir).
+        geometriePosee = false
+    }
+
+    /** Rotation de l'écran (0, 90, 180, 270) pour setDisplayGeometry. */
+    private fun rotationAffichage(): Int {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                context.display?.rotation ?: Surface.ROTATION_0
+            } else {
+                @Suppress("DEPRECATION")
+                (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+            }
+        } catch (e: Exception) {
+            Surface.ROTATION_0
+        }
     }
 
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         val session = holder?.session ?: return
         val frame: Frame = try {
+            if (largeur > 0 && hauteur > 0) {
+                val rot = rotationAffichage()
+                if (!geometriePosee || rot != derniereRotation) {
+                    session.setDisplayGeometry(rot, largeur, hauteur)
+                    derniereRotation = rot
+                    geometriePosee = true
+                    Diag.record("ar/geometrie", "rotation=$rot ${largeur}x$hauteur")
+                }
+            }
             session.setCameraTextureName(textureId)
             session.update()
         } catch (e: Exception) {
@@ -297,7 +341,14 @@ class ArView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer 
         GLES20.glEnableVertexAttribArray(aPosition)
         GLES20.glVertexAttribPointer(aTexCoord, 2, GLES20.GL_FLOAT, false, 0, texBuf)
         GLES20.glEnableVertexAttribArray(aTexCoord)
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        if (program != 0 && aPosition >= 0 && aTexCoord >= 0) {
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            val err = GLES20.glGetError()
+            if (!imageOk) {
+                imageOk = err == GLES20.GL_NO_ERROR
+                Diag.record("ar/image", if (imageOk) "première image caméra dessinée" else "glGetError=$err")
+            }
+        }
         GLES20.glDisableVertexAttribArray(aPosition)
         GLES20.glDisableVertexAttribArray(aTexCoord)
         GLES20.glUseProgram(0)
@@ -347,13 +398,20 @@ class ArView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer 
         var plansMurs = 0
         var plansPlafond = 0
         var surfaceSol = 0.0
+        var solY = -1.3
+        var meilleureSurfaceSol = 0.0
         try {
             for (pl in holder?.session?.getAllTrackables(Plane::class.java) ?: emptyList()) {
                 if (pl.trackingState != TrackingState.TRACKING || pl.subsumedBy != null) continue
                 when (pl.type) {
                     Plane.Type.HORIZONTAL_UPWARD_FACING -> {
                         plansSol++
-                        surfaceSol += pl.extentX * pl.extentZ
+                        val surf = (pl.extentX * pl.extentZ).toDouble()
+                        surfaceSol += surf
+                        if (surf > meilleureSurfaceSol) {
+                            meilleureSurfaceSol = surf
+                            solY = pl.centerPose.translation[1].toDouble()
+                        }
                     }
                     Plane.Type.VERTICAL -> plansMurs++
                     Plane.Type.HORIZONTAL_DOWNWARD_FACING -> plansPlafond++
@@ -405,7 +463,9 @@ class ArView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer 
             vitesseAngulaireDegS = vitesseAng,
             inclinaisonDeg = inclinaison,
             choc = choc,
-            thermique = thermique
+            thermique = thermique,
+            imageAffichee = imageOk,
+            solY = solY
         )
     }
 
@@ -422,9 +482,16 @@ class ArView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer 
         val v = compiler(GLES20.GL_VERTEX_SHADER, vs)
         val f = compiler(GLES20.GL_FRAGMENT_SHADER, fs)
         val p = GLES20.glCreateProgram()
+        if (v == 0 || f == 0) return 0
         GLES20.glAttachShader(p, v)
         GLES20.glAttachShader(p, f)
         GLES20.glLinkProgram(p)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(p, GLES20.GL_LINK_STATUS, ok, 0)
+        if (ok[0] == 0) {
+            Diag.record("ar/programme", "échec de liaison : " + GLES20.glGetProgramInfoLog(p))
+            return 0
+        }
         return p
     }
 
@@ -432,6 +499,12 @@ class ArView(context: Context) : GLSurfaceView(context), GLSurfaceView.Renderer 
         val shader = GLES20.glCreateShader(type)
         GLES20.glShaderSource(shader, source)
         GLES20.glCompileShader(shader)
+        val ok = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, ok, 0)
+        if (ok[0] == 0) {
+            Diag.record("ar/shader", "échec de compilation : " + GLES20.glGetShaderInfoLog(shader))
+            return 0
+        }
         return shader
     }
 }
