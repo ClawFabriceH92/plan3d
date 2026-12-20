@@ -52,3 +52,9 @@ Mode dégradé guidé avec test d'intersection, capture ciblée (EF-43), détect
 - **Aperçu caméra** : `Session.setDisplayGeometry(rotation, largeur, hauteur)` est désormais transmise à ARCore à chaque changement de surface ou de rotation (sans elle, `transformCoordinates2d` ne peut pas mapper la texture caméra : écran noir). Géométrie GL suspendue/reprise avec le cycle de vie de l'activité. Erreurs de shader et de liaison journalisées ; si aucune image n'est dessinée après 5 s, l'écran affiche les dernières lignes de diagnostic `ar/`.
 - **Flèches de guidage** : grosses flèches animées superposées à l'image (avancer, reculer, tourner à gauche/droite, se retourner, viser plus haut/bas) et balise projetée sur la prochaine zone à filmer ; texte de consigne en pastille au-dessus des boutons.
 - **Bouton Terminer** : ouvre toujours une boîte de dialogue. Avec moins de 3 angles, il propose la saisie manuelle au lieu de ne rien faire (l'ancien message d'info était écrasé toutes les 100 ms par le moteur de guidage).
+
+## 6. Correctifs v1.0.2
+
+- **Flèches toujours visibles** : elles n'étaient calculées qu'à partir de 3 angles relevés (et disparaissaient si le suivi ARCore était ponctuellement perdu). Désormais une consigne de repli s'affiche dès le début du scan : messages du moteur (reculez, avancez, visez plus bas/haut), seuils de profondeur (trop près / trop loin), téléphone trop incliné, sinon « Avancez vers le coin suivant, puis « Relever un angle » ».
+- Flèches agrandies avec liseré sombre pour rester lisibles sur un mur clair ; code de la consigne journalisé (Diag `consigne`).
+- Réglages > « Aperçu des flèches de guidage » : écran de démonstration des 8 flèches (utile pour comprendre le guidage sans lancer un scan).

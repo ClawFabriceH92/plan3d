@@ -127,4 +127,38 @@ class ConsignesTest {
     fun projeter_derriere_renvoie_null() {
         assertNull(projeter(snap(), Pt(0.0, 2.0), 1000f, 2000f))
     }
+
+    @Test
+    fun repli_initial_donne_une_fleche_avant() {
+        val c = Consignes.repli(snap(), null)
+        assertNotNull(c)
+        assertEquals(SensFleche.AVANT, c!!.sens)
+        assertEquals("INIT", c.code)
+    }
+
+    @Test
+    fun repli_mappe_les_messages_du_moteur() {
+        assertEquals(SensFleche.ARRIERE, Consignes.repli(snap(), msg("G-08"))!!.sens)
+        assertEquals(SensFleche.BAS, Consignes.repli(snap(), msg("G-14"))!!.sens)
+        assertEquals(SensFleche.HAUT, Consignes.repli(snap(), msg("G-15"))!!.sens)
+        assertEquals(SensFleche.AVANT, Consignes.repli(snap(), msg("G-10"))!!.sens)
+        assertEquals("INIT", Consignes.repli(snap(), msg("G-06"))!!.code)
+        assertNull(Consignes.repli(snap(tracking = false), null))
+    }
+
+    @Test
+    fun repli_trop_proche_reculer_et_trop_loin_avancer() {
+        val proche = snap().copy(depth = fr.fh.plan3d.capture.DepthStats(0.3, 90.0, true))
+        assertEquals(SensFleche.ARRIERE, Consignes.repli(proche, null)!!.sens)
+        val loin = snap().copy(depth = fr.fh.plan3d.capture.DepthStats(6.0, 90.0, true))
+        assertEquals(SensFleche.AVANT, Consignes.repli(loin, null)!!.sens)
+    }
+
+    @Test
+    fun repli_telephone_incline() {
+        val c = Consignes.repli(snap(inclinaison = -50.0), null)
+        assertEquals(SensFleche.HAUT, c!!.sens)
+    }
+
+    private fun msg(code: String) = fr.fh.plan3d.guidance.GuidanceMessage(code, code, "", 3, "x")
 }

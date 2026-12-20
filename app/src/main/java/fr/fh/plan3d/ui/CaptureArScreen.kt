@@ -212,6 +212,7 @@ fun CaptureArScreen(
     // Boucle UI : lit l'instantané AR et alimente le moteur de guidage (100 ms).
     LaunchedEffect(Unit) {
         var dernierBasChangement = 0L
+        var dernierCodeConsigne = ""
         while (true) {
             val s = reference.get()
             snapshot = s
@@ -261,7 +262,7 @@ fun CaptureArScreen(
             if (s.inclinaisonDeg > 20 && s.trackingOk) jointureHaut = true
 
             // Consigne directionnelle superposée (flèches) vers la prochaine zone à filmer.
-            consigne = if (enPause) null else Consignes.calculer(s, coins.toList(), couverture.value, aFaitPleinTour)
+            val cGeo = if (enPause) null else Consignes.calculer(s, coins.toList(), couverture.value, aFaitPleinTour)
 
             if (!enPause) {
                 val signaux = GuidanceSignals(
@@ -286,7 +287,7 @@ fun CaptureArScreen(
                 // Les messages de suivi/vitesse (priorité 1-2) priment ; les conseils de
                 // couverture (priorité 3+) ne s'affichent que si aucune flèche n'est tracée,
                 // pour ne pas contredire la direction indiquée.
-                val affiche = if (m != null && (m.priorite <= 2 || consigne == null)) m else null
+                val affiche = if (m != null && (m.priorite <= 2 || cGeo == null)) m else null
                 if (affiche != null && affiche.code != message?.code) {
                     message = affiche
                     dernierMessageAt = maintenant
@@ -301,6 +302,14 @@ fun CaptureArScreen(
                 if (affiche != null && affiche.voix.isNotBlank() && engine.doitParler(affiche, maintenant)) {
                     runCatching { tts?.speak(affiche.voix, TextToSpeech.QUEUE_FLUSH, null, affiche.code) }
                 }
+            }
+            // Repli quand aucune cible géométrique n'existe encore : flèche issue du message
+            // courant ou de la profondeur, pour toujours avoir une indication à l'écran.
+            val nouvelle = if (enPause) null else (cGeo ?: Consignes.repli(s, message))
+            consigne = nouvelle
+            if ((nouvelle?.code ?: "") != dernierCodeConsigne) {
+                dernierCodeConsigne = nouvelle?.code ?: ""
+                Diag.record("consigne", "$dernierCodeConsigne · ${nouvelle?.texte ?: "aucune"}")
             }
             kotlinx.coroutines.delay(100)
         }

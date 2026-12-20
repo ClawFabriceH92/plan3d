@@ -59,8 +59,8 @@ android {
         applicationId = "fr.fh.plan3d"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
         resourceConfigurations += listOf("fr")
         ndk {
             // Waydroid d'ARGOS est x86_64 : garder l'ABI pour les tests locaux.

@@ -79,6 +79,7 @@ sealed interface Route {
     data class Exports(val projetId: String, val niveauId: String, val pieceId: String) : Route
     data class Metre(val projetId: String, val niveauId: String, val pieceId: String) : Route
     data object Reglages : Route
+data object Apercu : Route
 }
 
 fun nouvellePiece(nom: String, type: String, hauteur: Double): Piece = Piece(
@@ -132,6 +133,7 @@ fun Plan3DApp() {
             is Route.Vue3D -> Route.PieceDetail(r.projetId, r.niveauId, r.pieceId)
             is Route.Exports -> Route.PieceDetail(r.projetId, r.niveauId, r.pieceId)
             is Route.Metre -> Route.PieceDetail(r.projetId, r.niveauId, r.pieceId)
+            Route.Apercu -> Route.Reglages
             else -> Route.Accueil
         }
     }
@@ -288,7 +290,8 @@ fun Plan3DApp() {
             )
         }
 
-        Route.Reglages -> ReglagesScreen(onRetour = { route = Route.Accueil })
+        Route.Reglages -> ReglagesScreen(onRetour = { route = Route.Accueil }, onApercu = { route = Route.Apercu })
+        Route.Apercu -> ApercuGuidageScreen(onRetour = { route = Route.Reglages })
     }
 
     DialogueMiseAJour()
@@ -679,7 +682,7 @@ fun DialogueMiseAJour() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReglagesScreen(onRetour: () -> Unit) {
+fun ReglagesScreen(onRetour: () -> Unit, onApercu: () -> Unit = {}) {
     val ctx = LocalContext.current
     val etat by UpdateManager.state.collectAsState()
     Scaffold(
@@ -741,6 +744,10 @@ fun ReglagesScreen(onRetour: () -> Unit) {
             Text("Matériel", fontWeight = FontWeight.SemiBold)
             val cap = remember { fr.fh.plan3d.capture.ArCompatibilite.verifier(ctx) }
             Text("Niveau ${cap.niveau} : ${cap.message}", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(18.dp))
+            Text("Guidage", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = onApercu) { Text("Aperçu des flèches de guidage") }
         }
     }
 }

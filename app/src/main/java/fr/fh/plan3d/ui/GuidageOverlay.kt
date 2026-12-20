@@ -40,11 +40,16 @@ import fr.fh.plan3d.model.V3
  * (avancer, tourner, se retourner…) et balise projetée sur la zone à filmer.
  */
 @Composable
-fun SaisieFleches(snapshot: ArSnapshot, consigne: Consigne?, modifier: Modifier = Modifier) {
+fun SaisieFleches(
+    snapshot: ArSnapshot,
+    consigne: Consigne?,
+    modifier: Modifier = Modifier,
+    margeTexteBas: androidx.compose.ui.unit.Dp = 148.dp
+) {
     if (consigne == null || consigne.sens == SensFleche.AUCUNE) return
     val transition = rememberInfiniteTransition(label = "fleches")
     val pulse by transition.animateFloat(
-        initialValue = 0.35f,
+        initialValue = 0.55f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(650, easing = LinearEasing), RepeatMode.Reverse),
         label = "pulse"
@@ -61,7 +66,7 @@ fun SaisieFleches(snapshot: ArSnapshot, consigne: Consigne?, modifier: Modifier 
         }
         Box(
             Modifier.align(Alignment.BottomCenter)
-                .padding(bottom = 148.dp, start = 24.dp, end = 24.dp)
+                .padding(bottom = margeTexteBas, start = 24.dp, end = 24.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color(0xCC101418))
         ) {
@@ -85,7 +90,7 @@ internal fun DrawScope.dessinerFleches(sens: SensFleche, pulse: Float) {
     val orange = Color(ORANGE)
     val w = size.width
     val h = size.height
-    val taille = w * 0.13f
+    val taille = w * 0.15f
     when (sens) {
         SensFleche.AVANT ->
             trioCentre(w * 0.5f, h * 0.62f, taille, 0f, vert, pulse)
@@ -128,6 +133,13 @@ private fun DrawScope.chevron(cx: Float, cy: Float, taille: Float, couleur: Colo
     path.moveTo(cx - taille * 0.5f, cy + taille * 0.22f)
     path.lineTo(cx, cy - taille * 0.22f)
     path.lineTo(cx + taille * 0.5f, cy + taille * 0.22f)
+    // Liseré sombre pour rester lisible sur un mur clair ou sombre
+    drawPath(
+        path,
+        Color(0x99000000),
+        alpha = alpha,
+        style = Stroke(width = taille * 0.34f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
     drawPath(
         path,
         couleur,

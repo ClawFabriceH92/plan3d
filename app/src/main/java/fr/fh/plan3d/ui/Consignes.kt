@@ -2,6 +2,7 @@ package fr.fh.plan3d.ui
 
 import fr.fh.plan3d.capture.ArSnapshot
 import fr.fh.plan3d.guidance.CoverageMap
+import fr.fh.plan3d.guidance.GuidanceMessage
 import fr.fh.plan3d.guidance.EtatTroncon
 import fr.fh.plan3d.model.Pt
 import fr.fh.plan3d.model.V3
@@ -136,6 +137,35 @@ object Consignes {
             if (retourDepart) "Point de départ tout proche" else "Approchez-vous encore un peu",
             SensFleche.AVANT, dist, cible, "APPROCHEZ"
         )
+    }
+
+    /**
+     * Consigne de repli quand aucune cible géométrique n'existe encore (moins de 3 angles
+     * relevés) ou que le suivi est mauvais : on s'appuie sur le message du moteur de guidage
+     * et sur la profondeur pour indiquer une direction utile.
+     */
+    fun repli(snapshot: ArSnapshot, message: GuidanceMessage?): Consigne? {
+        if (!snapshot.trackingOk) return null
+        when (message?.code) {
+            "G-08" -> return Consigne("Reculez d'un pas", SensFleche.ARRIERE, 0.0, null, "G-08")
+            "G-10" -> return Consigne("Avancez vers le mur", SensFleche.AVANT, 0.0, null, "G-10")
+            "G-14" -> return Consigne("Visez plus bas, jusqu'au sol", SensFleche.BAS, 0.0, null, "G-14")
+            "G-15" -> return Consigne("Visez plus haut, jusqu'au plafond", SensFleche.HAUT, 0.0, null, "G-15")
+            "G-23" -> return Consigne("Relevez le téléphone vers les murs", SensFleche.HAUT, 0.0, null, "G-23")
+            "G-16" -> return Consigne("Filmez cet angle", SensFleche.AVANT, 0.0, null, "G-16")
+        }
+        if (snapshot.depth.valide) {
+            if (snapshot.depth.distanceMedianeM < 0.5) {
+                return Consigne("Reculez d'un pas", SensFleche.ARRIERE, snapshot.depth.distanceMedianeM, null, "PROCHE")
+            }
+            if (snapshot.depth.distanceMedianeM > 5.0) {
+                return Consigne("Avancez vers le mur", SensFleche.AVANT, snapshot.depth.distanceMedianeM, null, "LOIN")
+            }
+        }
+        if (snapshot.inclinaisonDeg < -35.0) {
+            return Consigne("Relevez le téléphone", SensFleche.HAUT, 0.0, null, "INCLINE")
+        }
+        return Consigne("Avancez vers le coin suivant, puis « Relever un angle »", SensFleche.AVANT, 0.0, null, "INIT")
     }
 
     /** Vrai si un tronçon au moins n'est pas validé (utile au calcul de progression). */
